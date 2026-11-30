@@ -80,9 +80,9 @@ export default function Navbar({
           >
             <Search className="w-3.5 h-3.5 md:w-4 md:h-4 text-[#00677e]" />
             <span className="hidden md:inline font-medium">Cari NIS / Nama Siswa...</span>
-            <kbd className="hidden lg:inline-block bg-white text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] font-mono">
+            {/* <kbd className="hidden lg:inline-block bg-white text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] font-mono">
               Ctrl + K
-            </kbd>
+            </kbd> */}
           </button>
 
           <div className="flex items-center gap-1.5 md:gap-2 bg-slate-50 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 text-xs shadow-sm">

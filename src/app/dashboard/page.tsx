@@ -127,7 +127,7 @@ export default function DashboardPage() {
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-premium space-y-3 min-w-0 hover:border-slate-300 transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">Total Kelas Cohort</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">Total Kelas</span>
             <span className="w-8 h-8 rounded-md bg-[#dbe1ff] text-[#4b5c92] flex items-center justify-center shrink-0">
               <GraduationCap className="w-4 h-4" />
             </span>
@@ -330,7 +330,7 @@ export default function DashboardPage() {
         <div className="space-y-5">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-premium space-y-4">
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider m-0">
-              Akses Cepat Modul
+              Akses Cepat
             </h3>
             <div className="grid grid-cols-1 gap-2">
               <Link
