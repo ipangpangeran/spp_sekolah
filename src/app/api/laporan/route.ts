@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withApiLogging } from '@/lib/api-logger';
+import { buildWibDateRange } from '@/lib/date';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -75,6 +76,80 @@ async function handleGet(request: Request) {
       });
 
       return NextResponse.json({ report });
+    }
+
+    if (type === 'harian') {
+      const sDate = startDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      const eDate = endDate || sDate;
+      const range = buildWibDateRange('custom', sDate, eDate);
+
+      const [bulananList, bebasList] = await Promise.all([
+        prisma.pembayaranBulanan.findMany({
+          where: range ? { tglBayar: range } : undefined,
+          include: {
+            user: true,
+            tagihanBulanan: {
+              include: {
+                siswa: { include: { kelas: true } },
+                jenisPembayaran: { include: { posBayar: true } },
+              },
+            },
+          },
+          orderBy: { tglBayar: 'desc' },
+        }),
+        prisma.pembayaranBebas.findMany({
+          where: range ? { tglBayar: range } : undefined,
+          include: {
+            user: true,
+            tagihanBebas: {
+              include: {
+                siswa: { include: { kelas: true } },
+                jenisPembayaran: { include: { posBayar: true } },
+              },
+            },
+          },
+          orderBy: { tglBayar: 'desc' },
+        }),
+      ]);
+
+      const items = [
+        ...bulananList.map((b) => ({
+          id: `pb-${b.id}`,
+          namaSiswa: b.tagihanBulanan.siswa.namaSiswa,
+          nis: b.tagihanBulanan.siswa.nis || '-',
+          kelas: b.tagihanBulanan.siswa.kelas?.namaKelas || '-',
+          tipePembayaran: 'Bulanan',
+          jenisPembayaran: `${b.tagihanBulanan.jenisPembayaran?.posBayar?.namaPosBayar || 'SPP'} / ${b.tagihanBulanan.bulan}`,
+          tglBayar: b.tglBayar,
+          jumlahBayar: b.jumlahBayar,
+          status: 'Lunas',
+          noRef: b.noRef,
+          petugas: b.user?.namaLengkap || 'System',
+        })),
+        ...bebasList.map((b) => ({
+          id: `pbb-${b.id}`,
+          namaSiswa: b.tagihanBebas.siswa.namaSiswa,
+          nis: b.tagihanBebas.siswa.nis || '-',
+          kelas: b.tagihanBebas.siswa.kelas?.namaKelas || '-',
+          tipePembayaran: 'Bebas',
+          jenisPembayaran: `${b.tagihanBebas.jenisPembayaran?.posBayar?.namaPosBayar || 'Bebas'}${b.keterangan ? ` (${b.keterangan})` : ''}`,
+          tglBayar: b.tglBayar,
+          jumlahBayar: b.jumlahBayar,
+          status: b.tagihanBebas.statusBayar === 'LUNAS' ? 'Lunas' : 'Cicilan',
+          noRef: b.noRef,
+          petugas: b.user?.namaLengkap || 'System',
+        })),
+      ].sort((a, b) => new Date(b.tglBayar).getTime() - new Date(a.tglBayar).getTime());
+
+      const totalPemasukan = items.reduce((sum, item) => sum + Number(item.jumlahBayar || 0), 0);
+
+      return NextResponse.json({
+        startDate: sDate,
+        endDate: eDate,
+        items,
+        totalTransaksi: items.length,
+        totalPemasukan,
+      });
     }
 
     if (type === 'rekap') {
