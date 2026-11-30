@@ -93,7 +93,6 @@ export default function LaporanKeuanganPage() {
           dateStyle: 'medium',
           timeStyle: 'short',
         }),
-        Petugas: it.petugas,
         'Jumlah (Rp)': it.jumlahBayar,
         Status: it.status,
       }));
@@ -445,7 +444,7 @@ export default function LaporanKeuanganPage() {
                     <th className="p-3">Tipe Pembayaran</th>
                     <th className="p-3">Jenis Pembayaran</th>
                     <th className="p-3">Tgl Bayar (WIB)</th>
-                    <th className="p-3">Petugas</th>
+                    <th className="p-3">Kelas</th>
                     <th className="p-3 text-right">Jumlah / Status</th>
                   </tr>
                 </thead>
@@ -456,7 +455,7 @@ export default function LaporanKeuanganPage() {
                         <td className="p-3 font-mono text-slate-400">{idx + 1}</td>
                         <td className="p-3">
                           <span className="font-bold text-slate-800 block">{it.namaSiswa}</span>
-                          <span className="text-[11px] text-slate-500">{it.kelas} • NIS: {it.nis}</span>
+                          <span className="text-[11px] text-slate-500 font-mono">NIS: {it.nis}</span>
                         </td>
                         <td className="p-3 font-medium text-slate-600">{it.tipePembayaran}</td>
                         <td className="p-3 font-semibold text-slate-700">{it.jenisPembayaran}</td>
@@ -467,7 +466,7 @@ export default function LaporanKeuanganPage() {
                             timeStyle: 'short',
                           })}
                         </td>
-                        <td className="p-3 text-slate-600">{it.petugas}</td>
+                        <td className="p-3 font-semibold text-slate-700">{it.kelas}</td>
                         <td className="p-3 text-right font-mono font-bold text-sage">
                           {formatRp(it.jumlahBayar)} / <span className="text-slate-600 font-semibold">{it.status}</span>
                         </td>
