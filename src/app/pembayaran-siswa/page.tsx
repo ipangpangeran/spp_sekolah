@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -13,6 +13,7 @@ import {
   Square,
   X,
   ShieldAlert,
+  Calendar,
 } from 'lucide-react';
 
 export default function PembayaranSiswaPage() {
@@ -41,6 +42,10 @@ function PembayaranSiswaContent() {
   // Modals
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [receiptData, setReceiptData] = useState<any>(null);
+  const [showDatePrintModal, setShowDatePrintModal] = useState(false);
+  const [printDate, setPrintDate] = useState(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
+  );
 
   // Tagihan Bebas Modal
   const [showBebasModal, setShowBebasModal] = useState(false);
@@ -66,6 +71,93 @@ function PembayaranSiswaContent() {
   }, []);
 
   const activePetugasName = currentUser?.namaLengkap || 'Administrator';
+  const todayWib = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+  const toWibDateKey = (dateVal: any) =>
+    new Date(dateVal).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+  const paidDateSummaries = useMemo(() => {
+    if (!student) return [];
+    const map = new Map<string, { date: string; count: number; total: number }>();
+
+    for (const t of student.tagihanBulanan || []) {
+      for (const p of t.pembayaranBulanan || []) {
+        const key = toWibDateKey(p.tglBayar);
+        const cur = map.get(key) || { date: key, count: 0, total: 0 };
+        cur.count += 1;
+        cur.total += Number(p.jumlahBayar || t.tarif || 0);
+        map.set(key, cur);
+      }
+    }
+
+    for (const tb of student.tagihanBebas || []) {
+      for (const p of tb.pembayaranBebas || []) {
+        const key = toWibDateKey(p.tglBayar);
+        const cur = map.get(key) || { date: key, count: 0, total: 0 };
+        cur.count += 1;
+        cur.total += Number(p.jumlahBayar || 0);
+        map.set(key, cur);
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [student]);
+
+  const handlePrintReceiptByDate = (targetDate: string) => {
+    if (!student || !targetDate) return;
+    const items: Array<{ posBayar: string; bulan: string; tarif: number; noRef?: string; petugas?: string; tglBayar?: any }> = [];
+
+    for (const t of student.tagihanBulanan || []) {
+      for (const p of t.pembayaranBulanan || []) {
+        if (toWibDateKey(p.tglBayar) === targetDate) {
+          items.push({
+            posBayar: t.jenisPembayaran?.posBayar?.namaPosBayar || 'SPP',
+            bulan: t.bulan,
+            tarif: Number(p.jumlahBayar || t.tarif || 0),
+            noRef: p.noRef,
+            petugas: p.user?.namaLengkap,
+            tglBayar: p.tglBayar,
+          });
+        }
+      }
+    }
+
+    for (const tb of student.tagihanBebas || []) {
+      for (const p of tb.pembayaranBebas || []) {
+        if (toWibDateKey(p.tglBayar) === targetDate) {
+          items.push({
+            posBayar: tb.jenisPembayaran?.posBayar?.namaPosBayar || 'Pembayaran Bebas',
+            bulan: p.keterangan || 'Cicilan',
+            tarif: Number(p.jumlahBayar || 0),
+            noRef: p.noRef,
+            petugas: p.user?.namaLengkap,
+            tglBayar: p.tglBayar,
+          });
+        }
+      }
+    }
+
+    if (items.length === 0) {
+      alert(`Belum ada transaksi pembayaran siswa ini pada tanggal ${targetDate}.`);
+      return;
+    }
+
+    const totalPaid = items.reduce((s, it) => s + it.tarif, 0);
+    const first = items[0];
+    setReceiptData({
+      noRef: first.noRef || `REPRINT-${targetDate.replace(/-/g, '')}`,
+      tgl: new Date(first.tglBayar || `${targetDate}T12:00:00+07:00`).toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'full',
+      }),
+      siswa: student,
+      items,
+      totalPaid,
+      petugas: first.petugas || activePetugasName,
+    });
+    setShowDatePrintModal(false);
+    setShowReceiptModal(true);
+  };
 
   useEffect(() => {
     if (searchInputRef.current) {
@@ -396,16 +488,39 @@ function PembayaranSiswaContent() {
                 </p>
               </div>
 
-              {selectedMonths.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => handlePaySelectedSPP()}
-                  disabled={actionLoading}
-                  className="bg-sage hover:bg-sage-hover text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition-all flex items-center gap-2"
+                  type="button"
+                  onClick={() => {
+                    setPrintDate(paidDateSummaries[0]?.date || todayWib);
+                    setShowDatePrintModal(true);
+                  }}
+                  className="bg-subtle hover:bg-[#e2e8f2] border border-line text-slate-700 text-xs font-semibold px-3 py-2 rounded-xl transition-all flex items-center gap-1.5"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Bayar {selectedMonths.length} Bulan Terpilih</span>
+                  <Calendar className="w-3.5 h-3.5 text-brand" />
+                  <span>Cetak Slip Pertanggal</span>
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  onClick={() => handlePrintReceiptByDate(todayWib)}
+                  className="bg-[#e6f6fc] hover:bg-[#d5effa] border border-[#b5ebff] text-[#004e60] text-xs font-semibold px-3 py-2 rounded-xl transition-all flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#00677e]" />
+                  <span>Cetak Slip Hari Ini</span>
+                </button>
+
+                {selectedMonths.length > 0 && (
+                  <button
+                    onClick={() => handlePaySelectedSPP()}
+                    disabled={actionLoading}
+                    className="bg-sage hover:bg-sage-hover text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-2"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>Bayar {selectedMonths.length} Bulan Terpilih</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* 12 Month Cards Grid */}
@@ -787,6 +902,83 @@ function PembayaranSiswaContent() {
                 className="flex-1 py-2 bg-brick hover:bg-brick-hover text-white rounded-xl text-xs font-bold shadow-sm"
               >
                 Ya, Batalkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 5: Reprint Receipt by Date */}
+      {showDatePrintModal && student && (
+        <div className="fixed inset-0 z-50 bg-slate-700/35 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card rounded-2xl shadow-xl border border-line max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-brand" />
+                <h3 className="text-sm font-bold text-slate-800 m-0">
+                  Cetak Slip Pembayaran Pertanggal
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDatePrintModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-600">
+                Pilih Tanggal Pembayaran (WIB):
+              </label>
+              <input
+                type="date"
+                value={printDate}
+                onChange={(e) => setPrintDate(e.target.value)}
+                className="w-full px-3 py-2 bg-subtle border border-line rounded-xl text-xs text-slate-800 focus:outline-none focus:bg-card focus:border-brand"
+              />
+            </div>
+
+            {paidDateSummaries.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-semibold text-slate-500">
+                  Riwayat Tanggal Bayar Siswa Ini (klik untuk pilih):
+                </span>
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                  {paidDateSummaries.map((d) => (
+                    <button
+                      key={d.date}
+                      type="button"
+                      onClick={() => handlePrintReceiptByDate(d.date)}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[#e6f6fc] hover:bg-[#d5effa] text-[#004e60] border border-[#b5ebff] transition-colors"
+                    >
+                      {new Date(`${d.date}T12:00:00+07:00`).toLocaleDateString('id-ID', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}{' '}
+                      ({d.count}x • {formatRp(d.total)})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDatePrintModal(false)}
+                className="px-4 py-2 rounded-xl bg-subtle hover:bg-[#e2e8f2] border border-line text-slate-700 text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePrintReceiptByDate(printDate)}
+                className="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Tampilkan &amp; Cetak Struk</span>
               </button>
             </div>
           </div>
