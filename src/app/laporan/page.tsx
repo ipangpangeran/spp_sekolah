@@ -14,8 +14,14 @@ export default function LaporanKeuanganPage() {
   const [activeTab, setActiveTab] = useState<'kelas' | 'tunggakan' | 'rekap' | 'harian'>('kelas');
   const [kelasList, setKelasList] = useState<any[]>([]);
   const [selectedClass, setSelectedClass] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [startDate, setStartDate] = useState(todayWib);
   const [endDate, setEndDate] = useState(todayWib);
+
+  const MONTHS = [
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  ];
 
   const [reportData, setReportData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -37,6 +43,9 @@ export default function LaporanKeuanganPage() {
         type: activeTab,
         idKelas: selectedClass,
       });
+      if (activeTab === 'tunggakan' && selectedMonth) {
+        params.set('bulan', selectedMonth);
+      }
       if (activeTab === 'harian') {
         params.set('startDate', startDate);
         params.set('endDate', endDate || startDate);
@@ -53,7 +62,7 @@ export default function LaporanKeuanganPage() {
 
   useEffect(() => {
     loadReport();
-  }, [activeTab, selectedClass]);
+  }, [activeTab, selectedClass, selectedMonth]);
 
   const handleExportExcel = () => {
     let exportRows: any[] = [];
@@ -203,21 +212,42 @@ export default function LaporanKeuanganPage() {
 
       {/* Filter Select */}
       {(activeTab === 'kelas' || activeTab === 'tunggakan') && (
-        <div className="bg-card p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center gap-3">
-          <Filter className="w-4 h-4 text-slate-400" />
-          <span className="text-xs font-semibold text-slate-600">Pilih Kelas:</span>
-          <select
-            value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="py-1.5 px-3 bg-subtle border border-line rounded-xl text-xs text-slate-800 focus:outline-none focus:border-brand"
-          >
-            <option value="">Semua Kelas Rombel</option>
-            {kelasList.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.namaKelas}
-              </option>
-            ))}
-          </select>
+        <div className="bg-card p-4 rounded-xl border border-line shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center gap-4 no-print">
+          <div className="flex items-center gap-2.5">
+            <Filter className="w-4 h-4 text-slate-400" />
+            <span className="text-xs font-semibold text-slate-600">Pilih Kelas:</span>
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              className="py-1.5 px-3 bg-subtle border border-line rounded-xl text-xs text-slate-800 focus:outline-none focus:border-brand"
+            >
+              <option value="">Semua Kelas Rombel</option>
+              {kelasList.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.namaKelas}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {activeTab === 'tunggakan' && (
+            <div className="flex items-center gap-2.5">
+              <Calendar className="w-4 h-4 text-slate-400" />
+              <span className="text-xs font-semibold text-slate-600">Pilih Bulan:</span>
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="py-1.5 px-3 bg-subtle border border-line rounded-xl text-xs text-slate-800 focus:outline-none focus:border-brand"
+              >
+                <option value="">Semua Bulan</option>
+                {MONTHS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 

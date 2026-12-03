@@ -46,6 +46,12 @@ function PembayaranSiswaContent() {
   const [printDate, setPrintDate] = useState(() =>
     new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
   );
+  const [paymentDate, setPaymentDate] = useState(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
+  );
+  const [showPayConfirmModal, setShowPayConfirmModal] = useState(false);
+  const [pendingPayIds, setPendingPayIds] = useState<number[]>([]);
+  const [paymentDateMode, setPaymentDateMode] = useState<'today' | 'custom'>('today');
 
   // Tagihan Bebas Modal
   const [showBebasModal, setShowBebasModal] = useState(false);
@@ -223,20 +229,37 @@ function PembayaranSiswaContent() {
     }
   };
 
+  const openPayConfirmModal = (targetIds: number[]) => {
+    if (!targetIds.length) return;
+    setPendingPayIds(targetIds);
+    setPaymentDateMode('today');
+    setPaymentDate(todayWib);
+    setShowPayConfirmModal(true);
+  };
+
+  const pendingPayItems = useMemo(() => {
+    if (!student || pendingPayIds.length === 0) return [];
+    return (student.tagihanBulanan || []).filter((t: any) => pendingPayIds.includes(t.id));
+  }, [student, pendingPayIds]);
+
   const handlePaySelectedSPP = async (overrideIds?: number[]) => {
-    const targetIds = overrideIds || selectedMonths;
+    const targetIds = overrideIds || pendingPayIds;
     if (targetIds.length === 0) return;
+    const effectiveDate = paymentDateMode === 'today' ? todayWib : paymentDate || todayWib;
     setActionLoading(true);
 
     try {
       const res = await fetch('/api/pembayaran/bulanan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: targetIds }),
+        body: JSON.stringify({ ids: targetIds, tglBayar: effectiveDate }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memproses pembayaran');
+
+      setShowPayConfirmModal(false);
+      setPendingPayIds([]);
 
       await fetchStudentData(student.nis || student.namaSiswa);
 
@@ -246,7 +269,10 @@ function PembayaranSiswaContent() {
       const refNo = paidItems[0]?.noRef || `SYR-${Date.now()}`;
       setReceiptData({
         noRef: refNo,
-        tgl: new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full' }),
+        tgl: new Date(`${effectiveDate}T12:00:00+07:00`).toLocaleDateString('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          dateStyle: 'full',
+        }),
         siswa: student,
         items: paidItems,
         totalPaid,
@@ -264,6 +290,7 @@ function PembayaranSiswaContent() {
   const handlePayBebasSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBebas || !bebasAmount) return;
+    const effectiveDate = paymentDateMode === 'today' ? todayWib : paymentDate || todayWib;
     setActionLoading(true);
 
     try {
@@ -274,6 +301,7 @@ function PembayaranSiswaContent() {
           idTagihanBebas: selectedBebas.id,
           jumlahBayar: parseFloat(bebasAmount),
           keterangan: bebasKet,
+          tglBayar: effectiveDate,
         }),
       });
 
@@ -288,7 +316,10 @@ function PembayaranSiswaContent() {
 
       setReceiptData({
         noRef: data.noRef,
-        tgl: new Date().toLocaleDateString('id-ID', { dateStyle: 'full' }),
+        tgl: new Date(`${effectiveDate}T12:00:00+07:00`).toLocaleDateString('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          dateStyle: 'full',
+        }),
         siswa: student,
         items: [
           {
@@ -512,7 +543,7 @@ function PembayaranSiswaContent() {
 
                 {selectedMonths.length > 0 && (
                   <button
-                    onClick={() => handlePaySelectedSPP()}
+                    onClick={() => openPayConfirmModal(selectedMonths)}
                     disabled={actionLoading}
                     className="bg-sage hover:bg-sage-hover text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-2"
                   >
@@ -588,7 +619,7 @@ function PembayaranSiswaContent() {
                         <button
                           onClick={() => {
                             setSelectedMonths([t.id]);
-                            handlePaySelectedSPP([t.id]);
+                            openPayConfirmModal([t.id]);
                           }}
                           disabled={actionLoading}
                           className="w-full py-1.5 bg-brand hover:bg-brand-hover text-white rounded-lg text-xs font-semibold shadow-sm transition-all"
@@ -861,6 +892,47 @@ function PembayaranSiswaContent() {
                 />
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Tanggal Pembayaran:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentDateMode('today');
+                      setPaymentDate(todayWib);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                      paymentDateMode === 'today'
+                        ? 'bg-[#e6f6fc] border-[#00677e] text-[#004e60]'
+                        : 'bg-subtle border-line text-slate-600'
+                    }`}
+                  >
+                    Hari Ini ({todayWib})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentDateMode('custom')}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                      paymentDateMode === 'custom'
+                        ? 'bg-amber-50 border-amber-400 text-amber-900'
+                        : 'bg-subtle border-line text-slate-600'
+                    }`}
+                  >
+                    Set Tanggal (Backdate)
+                  </button>
+                </div>
+                {paymentDateMode === 'custom' && (
+                  <input
+                    type="date"
+                    value={paymentDate}
+                    onChange={(e) => setPaymentDate(e.target.value || todayWib)}
+                    className="w-full px-3 py-2 bg-subtle border border-amber-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:bg-card focus:border-[#00677e]"
+                  />
+                )}
+              </div>
+
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="submit"
@@ -979,6 +1051,109 @@ function PembayaranSiswaContent() {
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Tampilkan &amp; Cetak Struk</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 6: Payment Confirmation & Date Picker (Today / Backdate) */}
+      {showPayConfirmModal && student && pendingPayItems.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-slate-700/35 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card rounded-2xl shadow-xl border border-line max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-brand" />
+                <h3 className="text-sm font-bold text-slate-800 m-0">
+                  Konfirmasi Pembayaran SPP
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPayConfirmModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-subtle border border-line space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Siswa:</span>
+                <span className="font-bold text-slate-800">
+                  {student.namaSiswa} ({student.kelas?.namaKelas})
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Bulan Dipilih:</span>
+                <span className="font-semibold text-slate-800 text-right">
+                  {pendingPayItems.map((it: any) => it.bulan).join(', ')}
+                </span>
+              </div>
+              <div className="flex justify-between pt-1 border-t border-line">
+                <span className="font-semibold text-slate-700">Total Bayar:</span>
+                <span className="font-bold font-mono text-sage text-sm">
+                  {formatRp(pendingPayItems.reduce((s: number, it: any) => s + Number(it.tarif || 0), 0))}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-600">
+                Tanggal Pembayaran (WIB):
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentDateMode('today');
+                    setPaymentDate(todayWib);
+                  }}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                    paymentDateMode === 'today'
+                      ? 'bg-[#e6f6fc] border-[#00677e] text-[#004e60]'
+                      : 'bg-subtle border-line text-slate-600 hover:bg-[#e2e8f2]'
+                  }`}
+                >
+                  Hari Ini ({todayWib})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentDateMode('custom')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                    paymentDateMode === 'custom'
+                      ? 'bg-amber-50 border-amber-400 text-amber-900'
+                      : 'bg-subtle border-line text-slate-600 hover:bg-[#e2e8f2]'
+                  }`}
+                >
+                  Set Tanggal (Backdate)
+                </button>
+              </div>
+
+              {paymentDateMode === 'custom' && (
+                <input
+                  type="date"
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value || todayWib)}
+                  className="w-full px-3 py-2 bg-subtle border border-amber-300 rounded-xl text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:bg-card focus:border-[#00677e]"
+                />
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPayConfirmModal(false)}
+                className="flex-1 py-2.5 bg-subtle hover:bg-[#e2e8f2] border border-line text-slate-700 rounded-xl text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePaySelectedSPP(pendingPayIds)}
+                disabled={actionLoading}
+                className="flex-1 py-2.5 bg-sage hover:bg-sage-hover text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-50"
+              >
+                {actionLoading ? 'Memproses...' : 'Konfirmasi & Bayar'}
               </button>
             </div>
           </div>

@@ -1,19 +1,21 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getWibDateStr } from '@/lib/date';
+import { getWibDateStr, resolveWibPaymentDate } from '@/lib/date';
 import { getSessionFromCookies } from '@/lib/session';
 import { withApiLogging } from '@/lib/api-logger';
 
 async function handlePost(request: Request) {
   try {
     const body = await request.json();
-    const { ids, idUser } = body; // array of tagihanBulanan ids or single id
+    const { ids, idUser, tglBayar } = body; // array of tagihanBulanan ids or single id + optional backdate YYYY-MM-DD
 
     const tagihanIds: number[] = Array.isArray(ids) ? ids : [body.idTagihanBulanan];
 
     if (!tagihanIds.length || !tagihanIds[0]) {
       return NextResponse.json({ error: 'Tagihan bulanan tidak valid' }, { status: 400 });
     }
+
+    const paymentDate = resolveWibPaymentDate(tglBayar);
 
     // Find active operator from session or fallback
     let userId = idUser;
@@ -45,39 +47,41 @@ async function handlePost(request: Request) {
       }
 
       // Generate Ref Number (GMT+7 date, safe student identifier without null)
-      const dateStr = getWibDateStr();
+      const dateStr = getWibDateStr(paymentDate);
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       const studentCode = tagihan.siswa.nis || tagihan.siswa.nisn || `ID${tagihan.siswa.id}`;
       const noRef = `SYR-${dateStr}${randomSuffix}-${studentCode}`;
 
-      // Mark tagihan as LUNAS
-      await prisma.tagihanBulanan.update({
-        where: { id: tagihanId },
-        data: { statusBayar: 'LUNAS' },
-      });
+      // Atomic transaction: update TagihanBulanan + create PembayaranBulanan + create Kas
+      const pembayaran = await prisma.$transaction(async (tx) => {
+        await tx.tagihanBulanan.update({
+          where: { id: tagihanId },
+          data: { statusBayar: 'LUNAS' },
+        });
 
-      // Create PembayaranBulanan
-      const pembayaran = await prisma.pembayaranBulanan.create({
-        data: {
-          idTagihanBulanan: tagihanId,
-          tglBayar: new Date(),
-          jumlahBayar: tagihan.tarif,
-          idUser: userId,
-          noRef,
-        },
-      });
+        const pb = await tx.pembayaranBulanan.create({
+          data: {
+            idTagihanBulanan: tagihanId,
+            tglBayar: paymentDate,
+            jumlahBayar: tagihan.tarif,
+            idUser: userId,
+            noRef,
+          },
+        });
 
-      // Create Kas Entry
-      await prisma.kas.create({
-        data: {
-          tgl: new Date(),
-          uraian: `Pembayaran ${tagihan.jenisPembayaran.posBayar.namaPosBayar} Bulan ${tagihan.bulan} a.n ${tagihan.siswa.namaSiswa} (${studentCode})`,
-          pemasukan: tagihan.tarif,
-          pengeluaran: 0,
-          jenis: 'masuk',
-          idUser: userId,
-          idPosBayar: tagihan.jenisPembayaran.idPosBayar,
-        },
+        await tx.kas.create({
+          data: {
+            tgl: paymentDate,
+            uraian: `Pembayaran ${tagihan.jenisPembayaran.posBayar.namaPosBayar} Bulan ${tagihan.bulan} a.n ${tagihan.siswa.namaSiswa} (${studentCode})`,
+            pemasukan: tagihan.tarif,
+            pengeluaran: 0,
+            jenis: 'masuk',
+            idUser: userId,
+            idPosBayar: tagihan.jenisPembayaran.idPosBayar,
+          },
+        });
+
+        return pb;
       });
 
       processedPayments.push({

@@ -21,6 +21,28 @@ export function getWibDateStr(now = new Date()): string {
 }
 
 /**
+ * Resolves an optional YYYY-MM-DD payment date (backdate) into a GMT+7 Date,
+ * preserving the current WIB time of day. Defaults to `new Date()` if omitted or today.
+ */
+export function resolveWibPaymentDate(dateStr?: string | null): Date {
+  const now = new Date();
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+    return now;
+  }
+  const clean = dateStr.trim();
+  const wibNow = new Date(now.getTime() + WIB_OFFSET_MS);
+  const todayStr = `${wibNow.getUTCFullYear()}-${String(wibNow.getUTCMonth() + 1).padStart(2, '0')}-${String(wibNow.getUTCDate()).padStart(2, '0')}`;
+  if (clean === todayStr) {
+    return now;
+  }
+  const hh = String(wibNow.getUTCHours()).padStart(2, '0');
+  const mm = String(wibNow.getUTCMinutes()).padStart(2, '0');
+  const ss = String(wibNow.getUTCSeconds()).padStart(2, '0');
+  const parsed = new Date(`${clean}T${hh}:${mm}:${ss}+07:00`);
+  return Number.isNaN(parsed.getTime()) ? now : parsed;
+}
+
+/**
  * Returns a Date representing 00:00:00.000 GMT+7 (Asia/Jakarta) for today (or offset days).
  */
 export function getWibStartOfDay(offsetDays = 0, now = new Date()): Date {

@@ -11,6 +11,7 @@ async function handleGet(request: Request) {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'kelas'; // 'kelas' | 'tunggakan' | 'rekap'
     const idKelas = searchParams.get('idKelas');
+    const bulan = searchParams.get('bulan')?.trim() || '';
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 
@@ -36,19 +37,27 @@ async function handleGet(request: Request) {
 
     if (type === 'tunggakan') {
       const classId = idKelas ? parseInt(idKelas) : undefined;
+      const bulananFilter = bulan
+        ? { statusBayar: 'BELUM_BAYAR', bulan }
+        : { statusBayar: 'BELUM_BAYAR' };
+
       const siswaTunggakan = await prisma.siswa.findMany({
         where: {
           statusSiswa: 'AKTIF',
           ...(classId ? { idKelas: classId } : {}),
-          OR: [
-            { tagihanBulanan: { some: { statusBayar: 'BELUM_BAYAR' } } },
-            { tagihanBebas: { some: { statusBayar: 'BELUM_LUNAS' } } },
-          ],
+          ...(bulan
+            ? { tagihanBulanan: { some: bulananFilter } }
+            : {
+                OR: [
+                  { tagihanBulanan: { some: { statusBayar: 'BELUM_BAYAR' } } },
+                  { tagihanBebas: { some: { statusBayar: 'BELUM_LUNAS' } } },
+                ],
+              }),
         },
         include: {
           kelas: true,
           tagihanBulanan: {
-            where: { statusBayar: 'BELUM_BAYAR' },
+            where: bulananFilter,
             orderBy: { urutanBulan: 'asc' },
           },
           tagihanBebas: {
@@ -61,7 +70,9 @@ async function handleGet(request: Request) {
 
       const report = siswaTunggakan.map((s) => {
         const totalUnpaidSpp = s.tagihanBulanan.reduce((sum, t) => sum + t.tarif, 0);
-        const totalUnpaidBebas = s.tagihanBebas.reduce((sum, t) => sum + (t.totalTagihan - t.terbayar), 0);
+        const totalUnpaidBebas = bulan
+          ? 0
+          : s.tagihanBebas.reduce((sum, t) => sum + (t.totalTagihan - t.terbayar), 0);
         return {
           id: s.id,
           nis: s.nis || '-',
@@ -70,7 +81,9 @@ async function handleGet(request: Request) {
           kelas: s.kelas?.namaKelas || '-',
           hpOrtu: s.hpOrtu,
           unpaidMonths: s.tagihanBulanan.map((t) => t.bulan),
-          unpaidBebas: s.tagihanBebas.map((t) => `${t.jenisPembayaran.posBayar.namaPosBayar} (Sisa: Rp ${(t.totalTagihan - t.terbayar).toLocaleString('id-ID')})`),
+          unpaidBebas: bulan
+            ? []
+            : s.tagihanBebas.map((t) => `${t.jenisPembayaran.posBayar.namaPosBayar} (Sisa: Rp ${(t.totalTagihan - t.terbayar).toLocaleString('id-ID')})`),
           totalTunggakan: totalUnpaidSpp + totalUnpaidBebas,
         };
       });
