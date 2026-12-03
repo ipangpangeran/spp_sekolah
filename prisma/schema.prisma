@@ -164,7 +164,8 @@ model Pengaturan {
   logo                 String  @default("/logo_sisma.png")
   waApiUrl             String  @default("https://api.whatsapp-gateway.com/send")
   waApiKey             String  @default("DEMO_WA_API_KEY_SISMA")
-  midtransServerKey    String  @default("SB-Mid-server-DemoKey123")
-  midtransClientKey    String  @default("SB-Mid-client-DemoKey123")
-  midtransIsProduction Boolean @default(false)
+  midtransServerKey     String  @default("SB-Mid-server-DemoKey123")
+  midtransClientKey     String  @default("SB-Mid-client-DemoKey123")
+  midtransIsProduction  Boolean @default(false)
+  sessionTimeoutMinutes Int     @default(30)
 }

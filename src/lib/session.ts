@@ -31,6 +31,9 @@ export function getSessionFromCookies(): SessionUser | null {
       Buffer.from(payloadB64, 'base64url').toString('utf8')
     ) as SessionUser;
     if (!parsed || typeof parsed.id !== 'number' || !parsed.level) return null;
+    if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+      return null;
+    }
     if (parsed.createdAt && Date.now() - parsed.createdAt > SESSION_MAX_AGE_MS) {
       return null;
     }

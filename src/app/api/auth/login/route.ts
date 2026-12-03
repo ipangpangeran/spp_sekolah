@@ -67,7 +67,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Username atau Password salah' }, { status: 401 });
     }
 
-    const activeTa = await prisma.tahunAjaran.findFirst({ where: { status: 'AKTIF' } });
+    const [activeTa, settings] = await Promise.all([
+      prisma.tahunAjaran.findFirst({ where: { status: 'AKTIF' } }),
+      prisma.pengaturan.findFirst({ where: { id: 1 }, select: { sessionTimeoutMinutes: true } }),
+    ]);
+
+    const timeoutMinutes = Math.min(10080, Math.max(1, Number(settings?.sessionTimeoutMinutes || 30)));
+    const timeoutMs = timeoutMinutes * 60 * 1000;
+    const now = Date.now();
 
     const response = NextResponse.json({
       user: {
@@ -77,6 +84,7 @@ export async function POST(request: Request) {
         level: user.level,
         idTahunAjaran: activeTa?.id || user.idTahunAjaran,
         tahunAjaran: activeTa?.tahunAjaran || '2026/2027',
+        sessionTimeoutMinutes: timeoutMinutes,
       },
     });
 
@@ -87,7 +95,8 @@ export async function POST(request: Request) {
       namaLengkap: user.namaLengkap,
       level: user.level,
       idTahunAjaran: activeTa?.id || user.idTahunAjaran,
-      createdAt: Date.now(),
+      createdAt: now,
+      expiresAt: now + timeoutMs,
     });
 
     response.cookies.set('sisma_session', signedToken, {
@@ -95,7 +104,7 @@ export async function POST(request: Request) {
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
       path: '/',
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: timeoutMinutes * 60,
     });
 
     const durationMs = Date.now() - start;

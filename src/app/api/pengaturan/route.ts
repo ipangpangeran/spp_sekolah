@@ -39,13 +39,19 @@ async function handlePost(request: Request) {
     const allowedKeys = [
       'namaSekolah', 'npsn', 'alamat', 'telepon', 'email', 'website',
       'kepalaSekolah', 'nipKepalaSekolah', 'bendahara', 'nipBendahara',
-      'logo', 'waApiUrl', 'waApiKey', 'midtransServerKey', 'midtransClientKey', 'midtransIsProduction'
+      'logo', 'waApiUrl', 'waApiKey', 'midtransServerKey', 'midtransClientKey', 'midtransIsProduction',
+      'sessionTimeoutMinutes',
     ];
 
     const cleanData: any = {};
     for (const key of allowedKeys) {
       if (body[key] !== undefined) {
-        cleanData[key] = body[key];
+        if (key === 'sessionTimeoutMinutes') {
+          const mins = parseInt(String(body[key]), 10);
+          cleanData[key] = Number.isNaN(mins) ? 30 : Math.min(10080, Math.max(1, mins));
+        } else {
+          cleanData[key] = body[key];
+        }
       }
     }
 

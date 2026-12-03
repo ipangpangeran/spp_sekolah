@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   RefreshCw,
   AlertTriangle,
+  Clock,
 } from 'lucide-react';
 
 export default function PengaturanPage() {
@@ -34,6 +35,7 @@ export default function PengaturanPage() {
     logo: '/logo_sisma.png',
     waApiUrl: 'https://api.whatsapp-gateway.com/send',
     waApiKey: 'DEMO_WA_API_KEY_SISMA',
+    sessionTimeoutMinutes: 30,
   });
 
   const [dbInfo, setDbInfo] = useState<any>(null);
@@ -58,19 +60,7 @@ export default function PengaturanPage() {
   };
 
   useEffect(() => {
-    const saved = localStorage.getItem('sisma_user');
-    let parsedUser: any = null;
-    if (saved) {
-      try {
-        parsedUser = JSON.parse(saved);
-        setCurrentUser(parsedUser);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    setAuthChecked(true);
-
-    if (parsedUser?.level === 'admin') {
+    const loadAdminData = () => {
       fetch('/api/pengaturan')
         .then((res) => res.json())
         .then((data) => {
@@ -79,7 +69,45 @@ export default function PengaturanPage() {
         .catch((e) => console.error(e));
 
       loadDbInfo();
+    };
+
+    const saved = localStorage.getItem('sisma_user');
+    let parsedUser: any = null;
+    if (saved) {
+      try {
+        parsedUser = JSON.parse(saved);
+      } catch (e) {
+        console.error(e);
+      }
     }
+
+    if (parsedUser?.level === 'admin') {
+      setCurrentUser(parsedUser);
+      setAuthChecked(true);
+      loadAdminData();
+      return;
+    }
+
+    // Fallback: verify directly from signed server HttpOnly session cookie
+    fetch('/api/auth/session')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem('sisma_user', JSON.stringify(data.user));
+          if (data.user.level === 'admin') {
+            loadAdminData();
+          }
+        } else if (parsedUser) {
+          setCurrentUser(parsedUser);
+        }
+      })
+      .catch(() => {
+        if (parsedUser) setCurrentUser(parsedUser);
+      })
+      .finally(() => {
+        setAuthChecked(true);
+      });
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -424,12 +452,82 @@ export default function PengaturanPage() {
           </div>
         </div>
 
-        {/* Section 2: WhatsApp Gateway */}
+        {/* Section 2: Keamanan & Session Timeout */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-premium space-y-4">
+          <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="w-5 h-5 text-[#00677e]" />
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 m-0">
+                  2. Keamanan &amp; Durasi Sesi Login (Auto Logout)
+                </h2>
+                <p className="text-xs text-slate-500 m-0">
+                  Otomatis mengeluarkan user jika browser tidak aktif melebihi batas waktu (satuan menit).
+                </p>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="py-2 px-4 bg-[#00677e] hover:bg-[#004e60] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 self-start sm:self-auto"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Session Timeout (Menit)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={10080}
+                  required
+                  value={settings.sessionTimeoutMinutes ?? 30}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      sessionTimeoutMinutes: e.target.value === '' ? '' : parseInt(e.target.value, 10),
+                    })
+                  }
+                  className="w-36 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 font-mono font-bold focus:outline-none focus:bg-white focus:border-[#00677e]"
+                />
+                <span className="text-xs font-semibold text-slate-500">menit</span>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-500">Preset Cepat:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[10, 15, 30, 60, 120].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSettings({ ...settings, sessionTimeoutMinutes: m })}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                      Number(settings.sessionTimeoutMinutes) === m
+                        ? 'bg-[#e6f6fc] border-[#00677e] text-[#004e60]'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {m} menit
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: WhatsApp Gateway */}
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-premium space-y-4">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-2">
             <MessageSquare className="w-5 h-5 text-emerald-600" />
             <h2 className="text-sm font-bold text-slate-900 m-0">
-              2. Integrasi WhatsApp Gateway (Billing Reminder &amp; Kwitansi)
+              3. Integrasi WhatsApp Gateway (Billing Reminder &amp; Kwitansi)
             </h2>
           </div>
 

@@ -45,15 +45,89 @@ export default function RootLayout({
     return () => window.removeEventListener('storage', syncUserSession);
   }, [pathname]);
 
-  // 10-Minute Session Timeout Inactivity Manager
+  // Dynamic Session Timeout & Inactivity Manager (from Pengaturan.sessionTimeoutMinutes)
   useEffect(() => {
     if (isLoginPage) return;
 
-    const TEN_MINUTES_MS = 10 * 60 * 1000;
-    let lastActivityTime = Date.now();
+    const savedUserRaw = localStorage.getItem('sisma_user');
+    if (!savedUserRaw) return;
+
+    let timeoutMinutes = 30;
+    try {
+      const parsed = JSON.parse(savedUserRaw);
+      if (parsed?.sessionTimeoutMinutes) {
+        timeoutMinutes = Math.max(1, Number(parsed.sessionTimeoutMinutes));
+      }
+    } catch {
+      // fallback 30 minutes
+    }
+
+    let isLoggingOut = false;
+    let lastHeartbeatAt = Date.now();
+    let lastWriteAt = 0;
+
+    if (!localStorage.getItem('sisma_last_activity')) {
+      localStorage.setItem('sisma_last_activity', String(Date.now()));
+    }
+
+    const triggerTimeoutLogout = async () => {
+      if (isLoggingOut) return;
+      isLoggingOut = true;
+      localStorage.removeItem('sisma_user');
+      localStorage.removeItem('sisma_last_activity');
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } catch {
+        // ignore
+      }
+      window.location.href = '/login?timeout=1';
+    };
+
+    // Sync latest timeout setting from server & verify server cookie is still valid
+    fetch('/api/auth/session')
+      .then(async (res) => {
+        if (res.status === 401) {
+          await triggerTimeoutLogout();
+          return;
+        }
+        const data = await res.json();
+        if (data?.sessionTimeoutMinutes) {
+          timeoutMinutes = Math.max(1, Number(data.sessionTimeoutMinutes));
+        }
+      })
+      .catch(() => {});
 
     const updateActivity = () => {
-      lastActivityTime = Date.now();
+      const now = Date.now();
+      if (now - lastWriteAt >= 5000) {
+        lastWriteAt = now;
+        localStorage.setItem('sisma_last_activity', String(now));
+      }
+      if (now - lastHeartbeatAt >= 2 * 60 * 1000) {
+        lastHeartbeatAt = now;
+        fetch('/api/auth/session', { method: 'POST' })
+          .then(async (res) => {
+            if (res.status === 401) {
+              await triggerTimeoutLogout();
+              return;
+            }
+            const data = await res.json();
+            if (data?.sessionTimeoutMinutes) {
+              timeoutMinutes = Math.max(1, Number(data.sessionTimeoutMinutes));
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    const checkInactivity = () => {
+      const savedUser = localStorage.getItem('sisma_user');
+      if (!savedUser) return;
+      const lastAct = Number(localStorage.getItem('sisma_last_activity') || Date.now());
+      const timeoutMs = timeoutMinutes * 60 * 1000;
+      if (Date.now() - lastAct >= timeoutMs) {
+        triggerTimeoutLogout();
+      }
     };
 
     window.addEventListener('mousemove', updateActivity);
@@ -61,18 +135,10 @@ export default function RootLayout({
     window.addEventListener('click', updateActivity);
     window.addEventListener('scroll', updateActivity);
     window.addEventListener('touchstart', updateActivity);
+    window.addEventListener('focus', checkInactivity);
+    document.addEventListener('visibilitychange', checkInactivity);
 
-    const interval = setInterval(() => {
-      const savedUser = localStorage.getItem('sisma_user');
-      if (savedUser) {
-        const inactiveDuration = Date.now() - lastActivityTime;
-        if (inactiveDuration >= TEN_MINUTES_MS) {
-          localStorage.removeItem('sisma_user');
-          document.cookie = 'sisma_session=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
-          window.location.href = '/login?timeout=1';
-        }
-      }
-    }, 15000);
+    const interval = setInterval(checkInactivity, 10000);
 
     return () => {
       window.removeEventListener('mousemove', updateActivity);
@@ -80,9 +146,11 @@ export default function RootLayout({
       window.removeEventListener('click', updateActivity);
       window.removeEventListener('scroll', updateActivity);
       window.removeEventListener('touchstart', updateActivity);
+      window.removeEventListener('focus', checkInactivity);
+      document.removeEventListener('visibilitychange', checkInactivity);
       clearInterval(interval);
     };
-  }, [isLoginPage]);
+  }, [isLoginPage, pathname]);
 
   useEffect(() => {
     fetch('/api/master/tahun-ajaran')

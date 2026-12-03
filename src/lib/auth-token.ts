@@ -5,6 +5,7 @@ export interface SignedSessionPayload {
   level: string;
   idTahunAjaran?: number | null;
   createdAt: number;
+  expiresAt?: number;
 }
 
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -89,6 +90,9 @@ export async function verifySessionToken(token: string | undefined): Promise<Sig
     const payloadJson = new TextDecoder().decode(fromBase64Url(payloadB64));
     const parsed = JSON.parse(payloadJson) as SignedSessionPayload;
     if (!parsed || typeof parsed.id !== 'number' || !parsed.level) return null;
+    if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+      return null;
+    }
     if (parsed.createdAt && Date.now() - parsed.createdAt > SESSION_MAX_AGE_MS) {
       return null;
     }
